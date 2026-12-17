@@ -1,0 +1,81 @@
+diff --git a/mods/intimacy/src/lib.rs b/mods/intimacy/src/lib.rs
+index 8a051f8..c049700 100644
+--- a/mods/intimacy/src/lib.rs
++++ b/mods/intimacy/src/lib.rs
+@@ -2617,13 +2617,6 @@ pub fn install(base: usize) {
+             undress::hook_apply_outfit as *const () as usize,
+             &undress::ORIG_APPLY_OUTFIT,
+         ),
+-        (
+-            "RVA_UNLOCK (standalone script pump)",
+-            RVA_UNLOCK,
+-            ENTRY_UNLOCK,
+-            undress::hook_unlock as *const () as usize,
+-            &undress::ORIG_UNLOCK,
+-        ),
+         (
+             "UIEventBus::Dispatch (native modal choice)",
+             RVA_UI_EVENT_BUS_DISPATCH,
+diff --git a/mods/intimacy/src/mandy_sink.rs b/mods/intimacy/src/mandy_sink.rs
+index 46d45da..ff58d53 100644
+--- a/mods/intimacy/src/mandy_sink.rs
++++ b/mods/intimacy/src/mandy_sink.rs
+@@ -934,9 +934,7 @@ pub extern "system" fn hook_scr_update_all(ins_count: u32) {
+     }
+ 
+     // Always drain pending clothing restoration / toasts even if no script called RVA_NATIVES_LOCK this frame.
+-    if crate::undress::has_work() {
+-        crate::undress::pump_under_natives_lock();
+-    }
++    crate::undress::pump_under_natives_lock();
+     if crate::audio::has_work() {
+         crate::audio::tick_on_main_thread(crate::now_ms());
+     }
+diff --git a/mods/intimacy/src/undress.rs b/mods/intimacy/src/undress.rs
+index 2f06857..5fffbdc 100644
+--- a/mods/intimacy/src/undress.rs
++++ b/mods/intimacy/src/undress.rs
+@@ -2142,10 +2142,41 @@ pub(crate) fn with_natives_lock(f: impl FnOnce()) {
+ /// all Rockstar `scrThread`s are paused (so no game script is calling `RVA_UNLOCK(RVA_NATIVES_LOCK)`).
+ /// Acquires `RVA_NATIVES_LOCK` via `RVA_LOCK`, runs `pump_one_locked`, and releases via `ORIG_UNLOCK`.
+ pub(crate) fn pump_under_natives_lock() {
+-    if !HAS_WORK.load(Ordering::Acquire) {
++    // Modmee compatibility: RVA_UNLOCK is no longer detoured, so every queue is drained here.
++    let undress = HAS_WORK.load(Ordering::Acquire);
++    let bootycall = crate::bootycall::has_script_work();
++    let fappages = crate::fappages::has_prompt_work();
++    let pester = crate::pester::has_prompt_work();
++    let escort = crate::escort::has_script_work();
++    let flirt = crate::flirt::has_script_work();
++    let club = crate::strip_club::has_script_work();
++    if !(undress || bootycall || fappages || pester || escort || flirt || club) {
+         return;
+     }
+-    with_natives_lock(|| pump_one_locked(crate::now_ms(), true));
++    with_natives_lock(|| {
++        let now = crate::now_ms();
++        if undress {
++            pump_one_locked(now, true);
++        }
++        if bootycall {
++            unsafe { crate::bootycall::pump_script_thread_locked(now) };
++        }
++        if fappages {
++            crate::fappages::pump_prompt_script_thread_locked();
++        }
++        if pester {
++            crate::pester::pump_prompt_script_thread_locked();
++        }
++        if escort {
++            unsafe { crate::escort::pump_script_thread_locked(now) };
++        }
++        if flirt {
++            unsafe { crate::flirt::pump_script_thread_locked(now) };
++        }
++        if club {
++            unsafe { crate::strip_club::pump_script_thread_locked(now) };
++        }
++    });
+ }
+ 
+ /// Detour of the every-frame main-thread streaming-safe tick (`0x140C4CE10`, same frame site
