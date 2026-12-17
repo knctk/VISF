@@ -1,0 +1,26 @@
+diff --git a/loader/src/lib.rs b/loader/src/lib.rs
+index 86ad24e..ee71420 100644
+--- a/loader/src/lib.rs
++++ b/loader/src/lib.rs
+@@ -113,6 +113,11 @@ fn ensure_real_xinput() {
+         }
+         let mut path = PathBuf::from(String::from_utf16_lossy(&sys[..n]));
+         path.push("xinput1_4.dll");
++        // VISE chaining: if VISE's proxy was renamed to vise_xinput.dll beside us, load and
++        // forward to it instead (it forwards on to the system XInput itself).
++        if let Some(vise) = self_dir().map(|d| d.join("vise_xinput.dll")).filter(|p| p.is_file()) {
++            path = vise;
++        }
+         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+         let h = LoadLibraryW(wide.as_ptr());
+         if h.is_null() {
+@@ -386,6 +391,9 @@ unsafe extern "system" fn title_entry_trampoline(param: *mut c_void) -> u32 {
+         }
+     }
+ 
++    // Start VISE (if chained) now, after VISF's hooks and outside the loader lock.
++    ensure_real_xinput();
++
+     // 3) Hand control cleanly to the game's real entry point!
+     type Entry = unsafe extern "system" fn(*mut c_void) -> u32;
+     let real_entry: Entry = unsafe { std::mem::transmute(entry_addr) };
