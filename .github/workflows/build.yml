@@ -1,0 +1,17 @@
+
+name: Build VISF (Modmee compat)
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: git apply --ignore-whitespace visf-modmee-compat.patch
+      - run: cargo test --lib --manifest-path mods/intimacy/Cargo.toml
+      - run: cargo build --release --manifest-path payload/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visf-modmee
+          path: "**/release/*.dll"
+ 
